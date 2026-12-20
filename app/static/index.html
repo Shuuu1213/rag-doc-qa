@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG 文档问答助手</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --ink: #17212f;
+      --muted: #667085;
+      --line: #d9e2ec;
+      --accent: #1f5f8b;
+      --accent-dark: #17476a;
+      --soft: #eef5fa;
+      --ok: #2f6b47;
+      --err: #a62a2a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+    header { margin-bottom: 22px; }
+    h1 { margin: 0 0 6px; font-size: 28px; color: #17304d; letter-spacing: 0.5px; }
+    .sub { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 8px 28px rgba(23, 48, 77, 0.05);
+    }
+    h2 { margin: 0 0 14px; font-size: 17px; color: #17304d; }
+    .steps { font-size: 13px; color: var(--muted); line-height: 1.7; margin: 0 0 14px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      border: 0;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: var(--accent-dark); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    input[type="file"] { width: 100%; margin-bottom: 10px; font-size: 13px; }
+    .note { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+    .status { margin-top: 14px; font-size: 13px; line-height: 1.7; color: var(--muted); white-space: pre-wrap; }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    .docinfo {
+      margin-top: 12px;
+      background: var(--soft);
+      border: 1px solid #dce8f2;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12.5px;
+      line-height: 1.8;
+      color: #27445e;
+      display: none;
+      word-break: break-all;
+    }
+    .chat { min-height: 520px; display: flex; flex-direction: column; }
+    .messages { flex: 1; overflow-y: auto; max-height: 480px; padding: 4px 2px 8px; }
+    .msg { display: flex; margin: 10px 0; gap: 10px; align-items: flex-start; }
+    .avatar {
+      flex: 0 0 30px; height: 30px; border-radius: 50%;
+      background: #e7f0f8; color: var(--accent); font-size: 12px;
+      display: flex; align-items: center; justify-content: center; font-weight: 700;
+    }
+    .msg.user .avatar { background: #e9eef5; color: #4a5568; }
+    .bubble {
+      background: #f7fafc; border: 1px solid #e1e9f1; border-radius: 10px;
+      padding: 10px 12px; font-size: 14px; line-height: 1.8; max-width: 100%;
+    }
+    .msg.user .bubble { background: #f2f4f7; }
+    .bubble p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .citations { margin-top: 8px; display: none; }
+    .citations h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+    .cite-item {
+      font-size: 12px; color: #40566e; background: #fff;
+      border: 1px solid #e1e9f1; border-left: 3px solid var(--accent);
+      border-radius: 6px; padding: 7px 9px; margin-bottom: 6px;
+    }
+    .askbar { display: flex; gap: 10px; margin-top: 14px; }
+    .askbar input {
+      flex: 1; border: 1px solid #cfdae6; border-radius: 9px;
+      padding: 11px 12px; font-size: 14px; outline: none;
+      font-family: inherit;
+    }
+    .askbar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31,95,139,0.12); }
+    .hint { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .welcome { color: var(--muted); font-size: 13px; line-height: 1.9; margin: 8px 0 4px; }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+      .chat { min-height: 420px; }
+      .messages { max-height: 380px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>RAG 文档问答助手</h1>
+      <p class="sub">上传 PDF → 自动切分与向量索引 → 提问；回答会流式输出，并附上引用的原文页码。</p>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>1. 上传与建索引</h2>
+        <p class="steps">第一次用请上传一份文字型 PDF；建索引需要几秒到几十秒。</p>
+        <input id="fileInput" type="file" accept=".pdf,application/pdf" />
+        <div class="row">
+          <button id="uploadBtn">上传并建索引</button>
+        </div>
+        <div id="uploadStatus" class="status"></div>
+        <div id="docInfo" class="docinfo"></div>
+        <div class="note">
+          支持文字型 PDF，扫描件需要 OCR。<br />
+          同一个问题第二次提问会命中 Redis 缓存（若 Redis 未启动则使用内存缓存）。
+        </div>
+      </section>
+
+      <section class="card chat">
+        <h2>2. 提问</h2>
+        <div id="messages" class="messages">
+          <div class="welcome">还没有对话。先在左侧上传 PDF，然后在下面输入问题。</div>
+        </div>
+        <form id="askForm" class="askbar">
+          <input id="questionInput" type="text" placeholder="例如：文档的主要流程是什么？" autocomplete="off" />
+          <button id="askBtn" type="submit">发送</button>
+        </form>
+        <div class="hint">提示：回答中的 [1][2] 对应下方的引用片段；如果资料里没有答案，模型应当拒答。</div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const uploadStatus = document.getElementById('uploadStatus');
+    const docInfo = document.getElementById('docInfo');
+    const messages = document.getElementById('messages');
+    const askForm = document.getElementById('askForm');
+    const questionInput = document.getElementById('questionInput');
+    const askBtn = document.getElementById('askBtn');
+
+    let currentDoc = null;
+
+    function setStatus(el, text, kind) {
+      el.textContent = text;
+      el.className = 'status' + (kind ? ' ' + kind : '');
+    }
+
+    function scrollBottom() {
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function addMessage(role, text) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'msg ' + role;
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.textContent = role === 'user' ? '我' : 'AI';
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      const p = document.createElement('p');
+      p.textContent = text;
+      bubble.appendChild(p);
+      wrapper.appendChild(avatar);
+      wrapper.appendChild(bubble);
+      messages.appendChild(wrapper);
+      scrollBottom();
+      return wrapper;
+    }
+
+    function renderAnswer(text) {
+      // 先转义 HTML，再渲染少量安全的 Markdown 标记
+      const escaped = text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return escaped
+        .replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/^(\s*)-\s+/gm, '$1• ');
+    }
+
+    function addCitations(wrapper, items) {
+      if (!items || items.length === 0) return;
+      const box = document.createElement('div');
+      box.className = 'citations';
+      box.style.display = 'block';
+      const h3 = document.createElement('h3');
+      h3.textContent = '引用来源';
+      box.appendChild(h3);
+      for (const item of items) {
+        const div = document.createElement('div');
+        div.className = 'cite-item';
+        div.textContent = `[${item.index}] 第 ${item.page ?? '?'} 页　${item.snippet || ''}`;
+        box.appendChild(div);
+      }
+      wrapper.querySelector('.bubble').appendChild(box);
+      scrollBottom();
+    }
+
+    uploadBtn.addEventListener('click', async () => {
+      const file = fileInput.files[0];
+      if (!file) {
+        setStatus(uploadStatus, '请先选择一个 PDF 文件。', 'err');
+        return;
+      }
+      uploadBtn.disabled = true;
+      setStatus(uploadStatus, '正在上传…');
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const uploadResp = await fetch('/documents', { method: 'POST', body: form });
+        const uploadData = await uploadResp.json();
+        if (!uploadResp.ok) throw new Error(uploadData.detail || '上传失败');
+
+        setStatus(uploadStatus, '上传成功，正在解析并建立索引…');
+        const indexResp = await fetch(`/documents/${uploadData.doc_id}/index`, { method: 'POST' });
+        const indexData = await indexResp.json();
+        if (!indexResp.ok) throw new Error(indexData.detail || '建索引失败');
+
+        currentDoc = uploadData.doc_id;
+        setStatus(uploadStatus, '索引完成，可以提问了。', 'ok');
+        docInfo.style.display = 'block';
+        docInfo.textContent = `文档：${uploadData.filename}\n页数：${indexData.pages}　文本块：${indexData.chunks}\nchunk_size：${indexData.chunk_size}　overlap：${indexData.overlap}\ndoc_id：${currentDoc}`;
+        messages.innerHTML = '';
+        addMessage('assistant', '文档已建好索引。现在可以问我关于这份文档的问题了。');
+      } catch (err) {
+        setStatus(uploadStatus, String(err.message || err), 'err');
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+
+    askForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const question = questionInput.value.trim();
+      if (!question) return;
+      if (!currentDoc) {
+        setStatus(uploadStatus, '请先上传 PDF 并完成建索引。', 'err');
+        return;
+      }
+
+      questionInput.value = '';
+      askBtn.disabled = true;
+      addMessage('user', question);
+      const wrapper = addMessage('assistant', '思考中…');
+      const p = wrapper.querySelector('.bubble p');
+      p.textContent = '';
+
+      try {
+        const resp = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ doc_id: currentDoc, question })
+        });
+        if (!resp.ok) {
+          const data = await resp.json().catch(() => ({}));
+          throw new Error(data.detail || '请求失败');
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let citations = [];
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let sep;
+          while ((sep = buffer.indexOf('\n\n')) >= 0) {
+            const frame = buffer.slice(0, sep);
+            buffer = buffer.slice(sep + 2);
+            for (const line of frame.split('\n')) {
+              if (!line.startsWith('data: ')) continue;
+              const data = JSON.parse(line.slice(6));
+              if (data.type === 'token') {
+                p.textContent += data.content;
+                scrollBottom();
+              } else if (data.type === 'citations') {
+                citations = data.items || [];
+              } else if (data.type === 'error') {
+                p.textContent += '\n[错误] ' + (data.message || '生成失败');
+              }
+            }
+          }
+        }
+        p.innerHTML = renderAnswer(p.textContent);
+        addCitations(wrapper, citations);
+      } catch (err) {
+        p.textContent = '请求失败：' + (err.message || err);
+      } finally {
+        askBtn.disabled = false;
+        questionInput.focus();
+      }
+    });
+  </script>
+</body>
+</html>

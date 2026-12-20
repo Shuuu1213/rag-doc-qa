@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+data/docs/*
+data/index/*
+data/history.db
+.pytest_cache/
+docs/_video/
